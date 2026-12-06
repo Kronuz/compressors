@@ -199,7 +199,12 @@ int main() {
 			case 1: c[rng() % c.size()] ^= static_cast<char>(1 + rng() % 255); break;  // flip bits
 			case 2: for (int k = 0; k < 8; ++k) { c[rng() % c.size()] = static_cast<char>(rng()); } break;
 			case 3: c += random_bytes(1 + rng() % 5); break;                   // trailing garbage
-			default: c.erase(rng() % c.size(), 1 + rng() % 4); break;          // lose bytes
+			default: {  // lose bytes
+				const auto at = rng() % c.size();
+				const auto count = 1 + rng() % 4;
+				c.erase(at, count);
+				break;
+			}
 		}
 		auto a = ref_decompress(c);
 		auto b = new_decompress(c);
