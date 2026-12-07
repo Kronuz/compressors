@@ -1,4 +1,4 @@
-# codec level input size fnv1a64, from zstd 1.5.7 and lz4 1.10.0
+# codec level input size fnv1a64, from zstd 1.6.0 and lz4 1.11.1
 zstd -131072 records16k 16394 e57aa44741394049
 zstd -131072 records4k 4106 d6af9799e4a0cdd5
 zstd -131072 text4k 4106 565af829d9e62f0b
@@ -174,16 +174,16 @@ zstd 22 ids8k 2362 967b8d167aecfd80
 zstd 22 noise512 522 8cc64bab891b5b12
 zstd 22 small 36 87d398d3c5fc88f9
 zstd 22 empty 9 608d6184a88329b1
-lz4-stream 1 records16k 8257 7a096f36ae193efd
-lz4-stream 1 records4k 2408 14a2dc4fac7f1d21
-lz4-stream 1 text4k 2453 c06be884ffca6703
+lz4-stream 1 records16k 8320 64b6e8ba80e38851
+lz4-stream 1 records4k 2422 e2d6ed7b8d4c9007
+lz4-stream 1 text4k 2466 a323da04cf6f505b
 lz4-stream 1 ids8k 8236 faea7b0eb65c0094
 lz4-stream 1 noise512 517 db5e2fe2fb799b93
 lz4-stream 1 small 31 d709109b8901928b
 lz4-stream 1 empty 0 cbf29ce484222325
-lz4-block 1 records16k 8957 8b2fedc46af31275
-lz4-block 1 records4k 2479 e8489e56fd3e8d66
-lz4-block 1 text4k 2514 3f65447c81ae197f
+lz4-block 1 records16k 8964 15199efaf2ba25df
+lz4-block 1 records4k 2479 e5562c39359cb0ed
+lz4-block 1 text4k 2557 7863955481bd0157
 lz4-block 1 ids8k 8226 b17d7c3bf4c2a0f1
 lz4-block 1 noise512 515 7260342222aeb44c
 lz4-block 1 small 29 7b65af629da6bf94
