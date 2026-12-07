@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -225,7 +226,8 @@ std::string golden(const std::vector<Input>& ins) {
 }
 
 // Fixture file: "compressors-frames 1\n", then records of
-// codec (u8), level (i32 LE), input index (u8), frame size (u32 LE), frame bytes.
+// codec (u8), level (i32 LE), input index (u8), frame size (u32 LE), frame bytes; a frame
+// identical to an earlier one for the same codec and input appears once, at its first level.
 constexpr std::string_view magic = "compressors-frames 1\n";
 
 void put_u32(std::string& out, std::uint32_t v) {
@@ -255,9 +257,11 @@ void write_file(const std::filesystem::path& path, std::string_view bytes) {
 void write_fixtures(const std::filesystem::path& out, const std::vector<Input>& ins) {
 	std::filesystem::create_directories(out);
 	std::string zstd_file(magic), lz4_file(magic);
+	std::set<std::string> seen;  // a frame another level already wrote for the input is left out
 	for (const Case& c : cases()) {
 		for (std::size_t i = 0; i < ins.size(); ++i) {
 			const std::string frame = compress(c, ins[i].bytes);
+			if (!seen.insert(std::string(1, static_cast<char>(c.codec)) + static_cast<char>(i) + frame).second) { continue; }
 			std::string& file = c.codec == Codec::zstd ? zstd_file : lz4_file;
 			file += static_cast<char>(c.codec);
 			put_u32(file, static_cast<std::uint32_t>(c.level));

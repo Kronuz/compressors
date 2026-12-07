@@ -106,13 +106,17 @@ bool decompress_zstd_into(std::string_view src, char* dst, std::size_t dst_size)
 - **zlib** — `find_package(ZLIB REQUIRED)`, the module finder that ships with
   CMake. Links `ZLIB::ZLIB`.
 - **lz4** — lz4 does not install a CMake package config, so discovery is by hand:
-  `find_path(lz4.h)` + `find_library(lz4)`. If neither is found it falls back to
-  `FetchContent` of `lz4/lz4` (tag `v1.10.0`, its `build/cmake` subdir). Either
-  way the dependency is normalized to an imported `lz4::lz4`.
+  `find_path(lz4.h)` + `find_library(lz4)`. If either is missing it falls back to
+  `FetchContent` of `lz4/lz4` (the pinned release, by commit, its `build/cmake` subdir) and
+  links its static library. `lz4::lz4` names the library for consumers.
 - **zstd** — zstd *does* ship a CMake config, so `find_package(zstd CONFIG)` is
   tried first; failing that, `find_path` + `find_library`; failing that,
-  `FetchContent` of `facebook/zstd` (tag `v1.5.7`). Normalized to
-  `zstd::libzstd`.
+  `FetchContent` of `facebook/zstd` (the pinned release, by commit) and its static library.
+  `zstd::libzstd` names the library for consumers.
+
+`CMakeLists.txt` names the pinned releases once (`COMPRESSORS_ZSTD_PIN_VERSION` and
+`_COMMIT`, the same for LZ4): zstd 1.5.7 and LZ4 1.10.0. A fetched release's version is read
+from its header and checked against the pin.
 
 On macOS the three are keg-only Homebrew formulae, so point CMake at them:
 
@@ -126,9 +130,27 @@ cmake -B build -DCMAKE_PREFIX_PATH="$(brew --prefix)"
   backend and its dependency out of the build. At least one must stay on; configuring with
   all three off stops with an error. The round-trip test covers whichever backends are
   built; the dispatch example needs all three.
-- `COMPRESSORS_ZSTD_PINNED` (`OFF`) builds zstd from its pinned release (`v1.5.7`)
-  instead of the system's. Different zstd versions can compress the same input to
+- `COMPRESSORS_ZSTD_PINNED` (`OFF`) builds zstd from its pinned release instead of the
+  system's and links it statically. Different zstd versions can compress the same input to
   different valid bytes, so a consumer that needs byte-identical output on every
   platform, such as strata's segment fixtures, turns it on.
 - `COMPRESSORS_LZ4_PINNED` (`OFF`) does the same for LZ4, building its pinned release
-  (`v1.10.0`, the static library only) instead of the system's.
+  (the static library only) instead of the system's.
+
+A pin holds whatever the consumer did before adding compressors: compressors ignores
+`ZSTD_LIBRARY`/`ZSTD_INCLUDE_DIR` and `LZ4_LIBRARY`/`LZ4_INCLUDE_DIR` already in the cache, a
+found zstd package, and `zstd::libzstd` or `lz4::lz4` targets the consumer defined; it links
+the fetched `libzstd_static` and `lz4_static` by name and compiles against their headers
+first, ahead of any directory include path. An earlier `FetchContent_Declare` of `zstd` or
+`lz4`, or a `FETCHCONTENT_SOURCE_DIR_ZSTD`/`_LZ4` override, that is not the pinned version
+stops the configure. The consumer's own files that include `zstd.h` or `lz4.h` must not put
+another copy's directory ahead of the pinned one.
+
+The tests check it: `compressors_pinned` and `compressors_pinned_targets` build a consumer
+(`test/pinned`) that found decoy libraries first, with decoy headers that refuse to compile,
+and run `test/test_frames.cc` against it, which checks the linked versions and that every
+zstd level and both LZ4 formats write the bytes `test/frames/golden.txt` records; the
+`_override` tests configure from a source tree of another version and expect the error.
+`compressors_frames` decodes the frames older releases wrote (`test/frames/*.frames`) with
+whatever zstd and LZ4 the build links. `-DCOMPRESSORS_PINNED_TESTS=OFF` leaves out the
+consumer builds and their download.
