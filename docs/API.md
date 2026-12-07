@@ -116,7 +116,8 @@ bool decompress_zstd_into(std::string_view src, char* dst, std::size_t dst_size)
 
 `CMakeLists.txt` names the pinned releases once (`COMPRESSORS_ZSTD_PIN_VERSION` and
 `_COMMIT`, the same for LZ4): zstd 1.6.0 and LZ4 1.11.1. A fetched release's version is read
-from its header and checked against the pin.
+from its header and checked against the pin. [`docs/pins.md`](pins.md) records which bytes each
+move of the pins changed, and their ratio and speed.
 
 On macOS the three are keg-only Homebrew formulae, so point CMake at them:
 
