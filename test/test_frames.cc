@@ -16,6 +16,7 @@
 #include <fstream>
 #include <iterator>
 #include <set>
+#include <utility>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -276,12 +277,19 @@ void write_fixtures(const std::filesystem::path& out, const std::vector<Input>& 
 	std::printf("wrote %s\n", out.string().c_str());
 }
 
-// Decodes every record of every fixture in `dir`; returns how many.
+// The fixtures the test requires: frames the previous pins wrote.
+constexpr std::string_view fixture_files[] = {"zstd-1.5.7.frames", "lz4-1.10.0.frames"};
+
+// Decodes every record of every fixture in `dir`; returns how many. Each required file must be
+// there, and hold a frame of every input for each codec it carries.
 std::size_t check_fixtures(const std::filesystem::path& dir, const std::vector<Input>& ins) {
-	std::size_t checked = 0, files = 0;
+	std::size_t checked = 0;
+	std::set<std::string> files;
+	std::set<std::pair<int, std::size_t>> covered;  // (codec, input)
+	std::set<int> codecs;
 	for (const auto& entry : std::filesystem::directory_iterator(dir)) {
 		if (entry.path().extension() != ".frames") { continue; }
-		++files;
+		files.insert(entry.path().filename().string());
 		const std::string bytes = read_file(entry.path());
 		std::string_view in(bytes);
 		CHECK(in.substr(0, magic.size()) == magic);
@@ -301,24 +309,53 @@ std::size_t check_fixtures(const std::filesystem::path& dir, const std::vector<I
 				std::abort();
 			}
 			in.remove_prefix(size);
+			covered.insert({static_cast<int>(codec), input});
+			codecs.insert(static_cast<int>(codec));
 			++checked;
 		}
 	}
-	CHECK(files != 0);
+	for (std::string_view name : fixture_files) {
+		if (files.count(std::string(name)) == 0) {
+			std::fprintf(stderr, "FAIL fixture %s is missing from %s\n", std::string(name).c_str(), dir.string().c_str());
+			std::abort();
+		}
+	}
+	CHECK(codecs.size() == 3);
+	for (int codec : codecs) {
+		for (std::size_t i = 0; i < ins.size(); ++i) {
+			if (covered.count({codec, i}) == 0) {
+				std::fprintf(stderr, "FAIL no %s frame of input %s\n", std::string(codec_name(static_cast<Codec>(codec))).c_str(),
+					std::string(ins[i].name).c_str());
+				std::abort();
+			}
+		}
+	}
 	return checked;
 }
 
-void check_golden(const std::filesystem::path& dir, const std::vector<Input>& ins) {
+// The headers this file compiled with and the libraries the program runs are the pins.
+void check_versions() {
 #if defined(COMPRESSORS_TEST_ZSTD_VERSION) && defined(COMPRESSORS_TEST_LZ4_VERSION)
-	// The headers this file compiled with and the libraries it linked are the pins.
 	static_assert(ZSTD_VERSION_NUMBER == COMPRESSORS_TEST_ZSTD_VERSION);
 	static_assert(LZ4_VERSION_NUMBER == COMPRESSORS_TEST_LZ4_VERSION);
-	CHECK(ZSTD_versionNumber() == COMPRESSORS_TEST_ZSTD_VERSION);
-	CHECK(LZ4_versionNumber() == COMPRESSORS_TEST_LZ4_VERSION);
+	bool ok = true;
+	if (ZSTD_versionNumber() != COMPRESSORS_TEST_ZSTD_VERSION) {
+		std::printf("FAIL runs zstd %u, not the pinned %u, and nothing stopped it\n", ZSTD_versionNumber(), static_cast<unsigned>(COMPRESSORS_TEST_ZSTD_VERSION));
+		ok = false;
+	}
+	if (LZ4_versionNumber() != COMPRESSORS_TEST_LZ4_VERSION) {
+		std::printf("FAIL runs lz4 %d, not the pinned %d, and nothing stopped it\n", LZ4_versionNumber(), COMPRESSORS_TEST_LZ4_VERSION);
+		ok = false;
+	}
+	std::fflush(stdout);
+	CHECK(ok);
 #else
 	std::fprintf(stderr, "--golden needs COMPRESSORS_TEST_ZSTD_VERSION and COMPRESSORS_TEST_LZ4_VERSION\n");
 	std::abort();
 #endif
+}
+
+void check_golden(const std::filesystem::path& dir, const std::vector<Input>& ins) {
 	const std::string expected = read_file(dir / "golden.txt");
 	const std::string actual = golden(ins);
 	if (actual != expected) {
@@ -346,6 +383,7 @@ int main(int argc, char** argv) {
 	const std::filesystem::path dir = argv[1];
 	const std::string_view mode = argc > 2 ? argv[2] : "";
 	const std::vector<Input> ins = inputs();
+	if (mode == "--golden") { check_versions(); }
 	if (mode == "--write") {
 		CHECK(argc > 3);
 		write_fixtures(argv[3], ins);

@@ -34,6 +34,21 @@
 #include "compressor_scratch.h"  // for compressors::detail::Scratch
 #include "likely.h"              // for likely, unlikely
 
+#if COMPRESSORS_LZ4_PINNED
+namespace {
+// Under the pin this file compiled against the pinned lz4.h, so a program that links another
+// LZ4 ahead of the pinned library runs that one; it stops at startup instead.
+[[maybe_unused]] const bool lz4_pin_checked = [] {
+	if (LZ4_versionNumber() != LZ4_VERSION_NUMBER) {
+		std::fprintf(stderr, "compressors: lz4 is pinned at %d, but this program runs lz4 %d: another LZ4 comes first on its link line\n",
+			LZ4_VERSION_NUMBER, LZ4_versionNumber());
+		std::abort();
+	}
+	return true;
+}();
+}  // namespace
+#endif
+
 
 static void read_uint16(const void* blockStream, uint16_t* i) {
 	memcpy(i, blockStream, sizeof(uint16_t));

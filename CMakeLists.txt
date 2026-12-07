@@ -171,6 +171,10 @@ foreach(codec lz4 zstd)
     if(compressors_${codec}_include)
       target_include_directories(compressors BEFORE PRIVATE "${compressors_${codec}_include}")
     endif()
+    # The pinned release checks at startup that the program runs it (compressor_${codec}.cc).
+    if(COMPRESSORS_${CODEC_UPPER}_PINNED)
+      target_compile_definitions(compressors PRIVATE COMPRESSORS_${CODEC_UPPER}_PINNED=1)
+    endif()
   endif()
 endforeach()
 target_include_directories(compressors PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -271,6 +275,20 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         --test-command compressors_pinned_frames "${CMAKE_CURRENT_SOURCE_DIR}/test/frames" --golden)
     set_tests_properties(compressors_pinned PROPERTIES FIXTURES_SETUP compressors_pinned_sources)
     set_tests_properties(compressors_pinned_targets PROPERTIES FIXTURES_REQUIRED compressors_pinned_sources)
+    # A program that links another copy of a codec ahead of compressors stops at startup, naming
+    # both versions, instead of running that copy.
+    foreach(codec zstd lz4)
+      add_test(NAME compressors_pinned_linked_${codec}
+        COMMAND ${CMAKE_CTEST_COMMAND} --build-and-test "${CMAKE_CURRENT_SOURCE_DIR}/test/pinned" "${pinned_dir}/linked-${codec}"
+          --build-generator "${CMAKE_GENERATOR}" --build-makeprogram "${CMAKE_MAKE_PROGRAM}"
+          --build-options ${pinned_options} -DPINNED_DECOYS=linked-${codec}
+            "-DFETCHCONTENT_SOURCE_DIR_ZSTD=${pinned_zstd}" "-DFETCHCONTENT_SOURCE_DIR_LZ4=${pinned_lz4}"
+          --test-command compressors_pinned_frames "${CMAKE_CURRENT_SOURCE_DIR}/test/frames" --golden)
+      set_tests_properties(compressors_pinned_linked_${codec} PROPERTIES
+        FIXTURES_REQUIRED compressors_pinned_sources
+        PASS_REGULAR_EXPRESSION "compressors: ${codec} is pinned at [0-9]+, but this program runs ${codec} [0-9]+"
+        FAIL_REGULAR_EXPRESSION "FAIL ")
+    endforeach()
     # Each override check configures only its own codec, from a source tree of another version.
     set(pinned_other_zstd LZ4)
     set(pinned_other_lz4 ZSTD)

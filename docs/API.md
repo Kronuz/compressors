@@ -144,14 +144,24 @@ found zstd package, and `zstd::libzstd` or `lz4::lz4` targets the consumer defin
 the fetched `libzstd_static` and `lz4_static` by name and compiles against their headers
 first, ahead of any directory include path. An earlier `FetchContent_Declare` of `zstd` or
 `lz4`, or a `FETCHCONTENT_SOURCE_DIR_ZSTD`/`_LZ4` override, that is not the pinned version
-stops the configure. The consumer's own files that include `zstd.h` or `lz4.h` must not put
-another copy's directory ahead of the pinned one.
+stops the configure.
+
+What the pin cannot control is the consumer's own link line and include path. A program that
+links another zstd or LZ4 (a system library, `zstd::libzstd_shared`) ahead of compressors runs
+that copy's code, since its symbols resolve first; under the pin, `compressor_zstd.cc` and
+`compressor_lz4.cc` check at startup that the running library's version equals their pinned
+header's, and otherwise print both versions and abort. The consumer's own files that include
+`zstd.h` or `lz4.h`, directly or through `compressor_zstd.h` and `compressor_lz4.h` (whose inline
+calls compile in the consumer's file), must not put another copy's directory ahead of the
+pinned one; no check covers that side.
 
 The tests check it: `compressors_pinned` and `compressors_pinned_targets` build a consumer
 (`test/pinned`) that found decoy libraries first, with decoy headers that refuse to compile,
 and run `test/test_frames.cc` against it, which checks the linked versions and that every
 zstd level and both LZ4 formats write the bytes `test/frames/golden.txt` records; the
-`_override` tests configure from a source tree of another version and expect the error.
+`_override` tests configure from a source tree of another version and expect the error; the
+`_linked_zstd` and `_linked_lz4` tests link a shared copy whose version function reports
+another release ahead of compressors and expect the startup error.
 `compressors_frames` decodes the frames older releases wrote (`test/frames/*.frames`) with
 whatever zstd and LZ4 the build links. `-DCOMPRESSORS_PINNED_TESTS=OFF` leaves out the
 consumer builds and their download.

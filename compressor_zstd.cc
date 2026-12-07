@@ -27,6 +27,24 @@
 
 #include "compressor_scratch.h"  // for compressors::detail::Scratch
 
+#if COMPRESSORS_ZSTD_PINNED
+#include <cstdio>   // for fprintf
+#include <cstdlib>  // for abort
+
+namespace {
+// Under the pin this file compiled against the pinned zstd.h, so a program that links another
+// zstd ahead of the pinned library runs that one; it stops at startup instead.
+[[maybe_unused]] const bool zstd_pin_checked = [] {
+	if (ZSTD_versionNumber() != ZSTD_VERSION_NUMBER) {
+		std::fprintf(stderr, "compressors: zstd is pinned at %u, but this program runs zstd %u: another zstd comes first on its link line\n",
+			static_cast<unsigned>(ZSTD_VERSION_NUMBER), ZSTD_versionNumber());
+		std::abort();
+	}
+	return true;
+}();
+}  // namespace
+#endif
+
 
 /*
  * Constructor compress with data

@@ -1,7 +1,9 @@
 # Pinned zstd and LZ4
 
-`COMPRESSORS_ZSTD_PINNED` and `COMPRESSORS_LZ4_PINNED` link exactly these releases, statically,
-whatever the system or the consumer has:
+With `COMPRESSORS_ZSTD_PINNED` and `COMPRESSORS_LZ4_PINNED`, compressors builds and links
+exactly these releases, statically, whatever the system has or the consumer found. A program that
+also links another copy ahead of them stops at startup, naming both versions, rather than
+running that copy:
 
 | Library | Version | Commit | Note |
 |---|---|---|---|
