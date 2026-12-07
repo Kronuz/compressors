@@ -27,10 +27,10 @@ endif()
 # --- Pinned releases ---
 # By commit, so a moved tag cannot change the bytes; each version is checked against the fetched
 # header, so a consumer's earlier FetchContent declaration or source override cannot change it either.
-set(COMPRESSORS_LZ4_PIN_VERSION 1.10.0)
-set(COMPRESSORS_LZ4_PIN_COMMIT ebb370ca83af193212df4dcbadcc5d87bc0de2f0)
-set(COMPRESSORS_ZSTD_PIN_VERSION 1.5.7)
-set(COMPRESSORS_ZSTD_PIN_COMMIT f8745da6ff1ad1e7bab384bd1f9d742439278e99)
+set(COMPRESSORS_LZ4_PIN_VERSION 1.11.1)
+set(COMPRESSORS_LZ4_PIN_COMMIT aa4647fad575d01a874aaaadcdbe8e6a40e072f5)
+set(COMPRESSORS_ZSTD_PIN_VERSION 1.6.0)
+set(COMPRESSORS_ZSTD_PIN_COMMIT 916e8e70b33317d469a41ee837e47317807815c8)
 
 # Sets <out> to the MAJOR.MINOR.RELEASE that <header> defines with <prefix>_VERSION_*.
 function(compressors_header_version out header prefix)

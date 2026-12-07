@@ -115,7 +115,7 @@ bool decompress_zstd_into(std::string_view src, char* dst, std::size_t dst_size)
   `zstd::libzstd` names the library for consumers.
 
 `CMakeLists.txt` names the pinned releases once (`COMPRESSORS_ZSTD_PIN_VERSION` and
-`_COMMIT`, the same for LZ4): zstd 1.5.7 and LZ4 1.10.0. A fetched release's version is read
+`_COMMIT`, the same for LZ4): zstd 1.6.0 and LZ4 1.11.1. A fetched release's version is read
 from its header and checked against the pin.
 
 On macOS the three are keg-only Homebrew formulae, so point CMake at them:

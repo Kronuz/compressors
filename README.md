@@ -58,7 +58,7 @@ edge inputs.
 ## 📦 Installation
 
 Requires a C++20 compiler, CMake 3.14 or newer, and zlib. CMake uses the system's LZ4 and zstd
-when it finds them and fetches pinned releases (LZ4 1.10.0, zstd 1.5.7) otherwise; on macOS,
+when it finds them and fetches pinned releases (LZ4 1.11.1, zstd 1.6.0) otherwise; on macOS,
 pass `-DCMAKE_PREFIX_PATH="$(brew --prefix)"` so it finds Homebrew's packages. CI builds it on
 Linux (x86_64, arm64), macOS (arm64, x86_64), and FreeBSD, plus ASan, UBSan, and TSan builds.
 
