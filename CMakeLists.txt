@@ -24,12 +24,47 @@ if(COMPRESSORS_DEFLATE)
   find_package(ZLIB REQUIRED)
 endif()
 
+# --- Pinned releases ---
+# By commit, so a moved tag cannot change the bytes; each version is checked against the fetched
+# header, so a consumer's earlier FetchContent declaration or source override cannot change it either.
+set(COMPRESSORS_LZ4_PIN_VERSION 1.10.0)
+set(COMPRESSORS_LZ4_PIN_COMMIT ebb370ca83af193212df4dcbadcc5d87bc0de2f0)
+set(COMPRESSORS_ZSTD_PIN_VERSION 1.5.7)
+set(COMPRESSORS_ZSTD_PIN_COMMIT f8745da6ff1ad1e7bab384bd1f9d742439278e99)
+
+# Sets <out> to the MAJOR.MINOR.RELEASE that <header> defines with <prefix>_VERSION_*.
+function(compressors_header_version out header prefix)
+  file(STRINGS "${header}" lines REGEX "^#define[ \t]+${prefix}_VERSION_(MAJOR|MINOR|RELEASE)[ \t]+[0-9]+")
+  foreach(part MAJOR MINOR RELEASE)
+    string(REGEX MATCH "${prefix}_VERSION_${part}[ \t]+([0-9]+)" _ "${lines}")
+    set(${part} "${CMAKE_MATCH_1}")
+  endforeach()
+  set(${out} "${MAJOR}.${MINOR}.${RELEASE}" PARENT_SCOPE)
+endfunction()
+
+# Checks that a fetched library is its pin, and that its static target exists. Unpinned, a fetch
+# that is not the pin is reported; pinned, it stops the configure.
+function(compressors_check_fetched name pinned header prefix version target)
+  compressors_header_version(found "${header}" ${prefix})
+  if(NOT found STREQUAL version)
+    if(pinned)
+      message(FATAL_ERROR "compressors: ${name} is pinned at ${version}, but ${header} is ${found} "
+        "(an earlier FetchContent declaration or FETCHCONTENT_SOURCE_DIR override took its place)")
+    endif()
+    message(WARNING "compressors: fetched ${name} ${found}, not ${version}")
+  endif()
+  if(NOT TARGET ${target})
+    message(FATAL_ERROR "compressors: fetched ${name} ${found} has no ${target} target")
+  endif()
+endfunction()
+
 # --- Dependency: lz4 (lz4 backend) ---
 # lz4 does not install a CMake package config in most distributions (Homebrew
 # included), so there is no find_package(lz4). Discover the header and the
-# library by hand; if neither is present, fall back to fetching the upstream
-# source (lz4/lz4) and building its bundled CMake target, as COMPRESSORS_LZ4_PINNED
-# always does. The result is exposed as an imported target `lz4::lz4` either way.
+# library by hand; if either is missing, fetch the pinned release (lz4/lz4) and
+# build its static library, as COMPRESSORS_LZ4_PINNED always does, whatever the
+# consumer found or defined before. compressors links `compressors_lz4_target`; `lz4::lz4`
+# names the same library for consumers unless they defined it themselves.
 if(COMPRESSORS_LZ4)
 if(NOT COMPRESSORS_LZ4_PINNED)
   find_path(LZ4_INCLUDE_DIR lz4.h)
@@ -42,21 +77,24 @@ if(NOT COMPRESSORS_LZ4_PINNED AND LZ4_INCLUDE_DIR AND LZ4_LIBRARY)
   set_target_properties(lz4::lz4 PROPERTIES
     IMPORTED_LOCATION "${LZ4_LIBRARY}"
     INTERFACE_INCLUDE_DIRECTORIES "${LZ4_INCLUDE_DIR}")
+  set(compressors_lz4_target lz4::lz4)
 else()
-  message(STATUS "compressors: fetching lz4/lz4 v1.10.0")
+  message(STATUS "compressors: fetching lz4/lz4 v${COMPRESSORS_LZ4_PIN_VERSION}")
   # Only the static library: no command-line programs.
   set(LZ4_BUILD_CLI OFF CACHE BOOL "" FORCE)
   set(LZ4_BUILD_LEGACY_LZ4C OFF CACHE BOOL "" FORCE)
   FetchContent_Declare(
     lz4
     GIT_REPOSITORY https://github.com/lz4/lz4.git
-    GIT_TAG        ebb370ca83af193212df4dcbadcc5d87bc0de2f0  # v1.10.0, by commit: a moved tag cannot change the decoders
+    GIT_TAG        ${COMPRESSORS_LZ4_PIN_COMMIT}
     SOURCE_SUBDIR  build/cmake
   )
   FetchContent_MakeAvailable(lz4)
-  # Upstream's CMake exports the static target as `lz4_static`; alias it to the
-  # name the rest of this file uses.
-  if(TARGET lz4_static AND NOT TARGET lz4::lz4)
+  set(compressors_lz4_include "${lz4_SOURCE_DIR}/lib")
+  compressors_check_fetched(lz4 "${COMPRESSORS_LZ4_PINNED}" "${compressors_lz4_include}/lz4.h" LZ4
+    ${COMPRESSORS_LZ4_PIN_VERSION} lz4_static)
+  set(compressors_lz4_target lz4_static)
+  if(NOT TARGET lz4::lz4)
     add_library(lz4::lz4 ALIAS lz4_static)
   endif()
 endif()
@@ -65,9 +103,10 @@ endif()
 # --- Dependency: zstd (zstd backend, the value-add) ---
 # zstd does ship a CMake package config (zstdConfig.cmake), so prefer
 # find_package. Homebrew installs it under $(brew --prefix zstd)/lib/cmake/zstd.
-# Fall back to find_library + FetchContent of facebook/zstd if the config is
-# absent, and fetch it always under COMPRESSORS_ZSTD_PINNED. The imported target is
-# normalized to `zstd::libzstd`.
+# Fall back to find_library, then to fetching the pinned release of facebook/zstd,
+# which COMPRESSORS_ZSTD_PINNED always does, whatever the consumer found or defined
+# before. compressors links `compressors_zstd_target`; `zstd::libzstd` names the same
+# library for consumers unless they defined it themselves.
 if(COMPRESSORS_ZSTD)
 if(NOT COMPRESSORS_ZSTD_PINNED)
   find_package(zstd QUIET CONFIG)
@@ -76,37 +115,39 @@ if(NOT COMPRESSORS_ZSTD_PINNED)
     find_library(ZSTD_LIBRARY NAMES zstd libzstd)
   endif()
 endif()
-if(zstd_FOUND)
+if(NOT COMPRESSORS_ZSTD_PINNED AND zstd_FOUND)
   message(STATUS "compressors: found zstd via CMake config")
   if(TARGET zstd::libzstd_shared AND NOT TARGET zstd::libzstd)
     add_library(zstd::libzstd ALIAS zstd::libzstd_shared)
   elseif(TARGET zstd::libzstd_static AND NOT TARGET zstd::libzstd)
     add_library(zstd::libzstd ALIAS zstd::libzstd_static)
   endif()
+  set(compressors_zstd_target zstd::libzstd)
+elseif(NOT COMPRESSORS_ZSTD_PINNED AND ZSTD_INCLUDE_DIR AND ZSTD_LIBRARY)
+  message(STATUS "compressors: found system zstd (${ZSTD_LIBRARY})")
+  add_library(zstd::libzstd UNKNOWN IMPORTED)
+  set_target_properties(zstd::libzstd PROPERTIES
+    IMPORTED_LOCATION "${ZSTD_LIBRARY}"
+    INTERFACE_INCLUDE_DIRECTORIES "${ZSTD_INCLUDE_DIR}")
+  set(compressors_zstd_target zstd::libzstd)
 else()
-  if(ZSTD_INCLUDE_DIR AND ZSTD_LIBRARY)
-    message(STATUS "compressors: found system zstd (${ZSTD_LIBRARY})")
-    add_library(zstd::libzstd UNKNOWN IMPORTED)
-    set_target_properties(zstd::libzstd PROPERTIES
-      IMPORTED_LOCATION "${ZSTD_LIBRARY}"
-      INTERFACE_INCLUDE_DIRECTORIES "${ZSTD_INCLUDE_DIR}")
-  else()
-    message(STATUS "compressors: fetching facebook/zstd v1.5.7")
-    FetchContent_Declare(
-      zstd
-      GIT_REPOSITORY https://github.com/facebook/zstd.git
-      GIT_TAG        f8745da6ff1ad1e7bab384bd1f9d742439278e99  # v1.5.7, by commit
-      SOURCE_SUBDIR  build/cmake
-    )
-    set(ZSTD_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
-    set(ZSTD_BUILD_SHARED OFF CACHE BOOL "" FORCE)
-    set(ZSTD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    FetchContent_MakeAvailable(zstd)
-    if(TARGET libzstd_static AND NOT TARGET zstd::libzstd)
-      add_library(zstd::libzstd ALIAS libzstd_static)
-    elseif(TARGET libzstd_shared AND NOT TARGET zstd::libzstd)
-      add_library(zstd::libzstd ALIAS libzstd_shared)
-    endif()
+  message(STATUS "compressors: fetching facebook/zstd v${COMPRESSORS_ZSTD_PIN_VERSION}")
+  FetchContent_Declare(
+    zstd
+    GIT_REPOSITORY https://github.com/facebook/zstd.git
+    GIT_TAG        ${COMPRESSORS_ZSTD_PIN_COMMIT}
+    SOURCE_SUBDIR  build/cmake
+  )
+  set(ZSTD_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
+  set(ZSTD_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+  set(ZSTD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  FetchContent_MakeAvailable(zstd)
+  set(compressors_zstd_include "${zstd_SOURCE_DIR}/lib")
+  compressors_check_fetched(zstd "${COMPRESSORS_ZSTD_PINNED}" "${compressors_zstd_include}/zstd.h" ZSTD
+    ${COMPRESSORS_ZSTD_PIN_VERSION} libzstd_static)
+  set(compressors_zstd_target libzstd_static)
+  if(NOT TARGET zstd::libzstd)
+    add_library(zstd::libzstd ALIAS libzstd_static)
   endif()
 endif()
 endif()
@@ -120,14 +161,18 @@ if(COMPRESSORS_DEFLATE)
   target_sources(compressors PRIVATE compressor_deflate.cc)
   target_link_libraries(compressors PUBLIC ZLIB::ZLIB)
 endif()
-if(COMPRESSORS_LZ4)
-  target_sources(compressors PRIVATE compressor_lz4.cc)
-  target_link_libraries(compressors PUBLIC lz4::lz4)
-endif()
-if(COMPRESSORS_ZSTD)
-  target_sources(compressors PRIVATE compressor_zstd.cc)
-  target_link_libraries(compressors PUBLIC zstd::libzstd)
-endif()
+# A fetched release's headers go first, so a directory include path the consumer set for
+# another copy cannot pair its headers with the fetched library.
+foreach(codec lz4 zstd)
+  string(TOUPPER ${codec} CODEC_UPPER)
+  if(COMPRESSORS_${CODEC_UPPER})
+    target_sources(compressors PRIVATE compressor_${codec}.cc)
+    target_link_libraries(compressors PUBLIC ${compressors_${codec}_target})
+    if(compressors_${codec}_include)
+      target_include_directories(compressors BEFORE PRIVATE "${compressors_${codec}_include}")
+    endif()
+  endif()
+endforeach()
 target_include_directories(compressors PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(compressors PUBLIC cxx_std_20)
 
@@ -176,6 +221,70 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     add_test(NAME compressors_oneshot COMMAND compressors_oneshot_test)
   endif()
 
+  # Fixed inputs at every zstd level and in both LZ4 formats: frames older releases wrote
+  # (test/frames) decode with the linked ones.
+  if(COMPRESSORS_LZ4 AND COMPRESSORS_ZSTD)
+    add_executable(compressors_frames_test test/test_frames.cc)
+    target_link_libraries(compressors_frames_test PRIVATE compressors)
+    add_test(NAME compressors_frames COMMAND compressors_frames_test "${CMAKE_CURRENT_SOURCE_DIR}/test/frames")
+  endif()
+
+  # The pins in a consumer's build (test/pinned), which downloads them: a consumer that found
+  # or defined another zstd and LZ4 first still gets the pinned releases, compiled and linked,
+  # and they write the golden bytes (test/frames/golden.txt) on every platform. A source
+  # override that is not the pinned release stops the configure.
+  option(COMPRESSORS_PINNED_TESTS "Test the pins in a consumer build (downloads zstd and LZ4)" ON)
+  if(COMPRESSORS_PINNED_TESTS)
+    set(pinned_options
+      "-DCOMPRESSORS_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+      "-DEXPECT_ZSTD_VERSION=${COMPRESSORS_ZSTD_PIN_VERSION}"
+      "-DEXPECT_LZ4_VERSION=${COMPRESSORS_LZ4_PIN_VERSION}"
+      "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+      "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}")
+    foreach(var CMAKE_BUILD_TYPE CMAKE_C_COMPILER CMAKE_OSX_SYSROOT CMAKE_OSX_ARCHITECTURES)
+      if(${var})
+        list(APPEND pinned_options "-D${var}=${${var}}")
+      endif()
+    endforeach()
+    set(pinned_dir "${CMAKE_CURRENT_BINARY_DIR}/pinned")
+    # The first consumer fetches the pins, or takes this build's fetch of them; the second reuses
+    # its sources.
+    if(zstd_SOURCE_DIR AND lz4_SOURCE_DIR)
+      set(pinned_zstd "${zstd_SOURCE_DIR}")
+      set(pinned_lz4 "${lz4_SOURCE_DIR}")
+      set(pinned_fetch "-DFETCHCONTENT_SOURCE_DIR_ZSTD=${pinned_zstd}" "-DFETCHCONTENT_SOURCE_DIR_LZ4=${pinned_lz4}")
+    else()
+      set(pinned_zstd "${pinned_dir}/cache/_deps/zstd-src")
+      set(pinned_lz4 "${pinned_dir}/cache/_deps/lz4-src")
+      set(pinned_fetch)
+    endif()
+    add_test(NAME compressors_pinned
+      COMMAND ${CMAKE_CTEST_COMMAND} --build-and-test "${CMAKE_CURRENT_SOURCE_DIR}/test/pinned" "${pinned_dir}/cache"
+        --build-generator "${CMAKE_GENERATOR}" --build-makeprogram "${CMAKE_MAKE_PROGRAM}"
+        --build-options ${pinned_options} ${pinned_fetch} -DPINNED_DECOYS=cache
+        --test-command compressors_pinned_frames "${CMAKE_CURRENT_SOURCE_DIR}/test/frames" --golden)
+    add_test(NAME compressors_pinned_targets
+      COMMAND ${CMAKE_CTEST_COMMAND} --build-and-test "${CMAKE_CURRENT_SOURCE_DIR}/test/pinned" "${pinned_dir}/targets"
+        --build-generator "${CMAKE_GENERATOR}" --build-makeprogram "${CMAKE_MAKE_PROGRAM}"
+        --build-options ${pinned_options} -DPINNED_DECOYS=targets
+          "-DFETCHCONTENT_SOURCE_DIR_ZSTD=${pinned_zstd}" "-DFETCHCONTENT_SOURCE_DIR_LZ4=${pinned_lz4}"
+        --test-command compressors_pinned_frames "${CMAKE_CURRENT_SOURCE_DIR}/test/frames" --golden)
+    set_tests_properties(compressors_pinned PROPERTIES FIXTURES_SETUP compressors_pinned_sources)
+    set_tests_properties(compressors_pinned_targets PROPERTIES FIXTURES_REQUIRED compressors_pinned_sources)
+    # Each override check configures only its own codec, from a source tree of another version.
+    set(pinned_other_zstd LZ4)
+    set(pinned_other_lz4 ZSTD)
+    foreach(codec zstd lz4)
+      string(TOUPPER ${codec} CODEC_UPPER)
+      add_test(NAME compressors_pinned_${codec}_override
+        COMMAND ${CMAKE_COMMAND} -S "${CMAKE_CURRENT_SOURCE_DIR}/test/pinned" -B "${pinned_dir}/${codec}-override"
+          -G "${CMAKE_GENERATOR}" ${pinned_options} -DPINNED_DECOYS=none -DCOMPRESSORS_${pinned_other_${codec}}=OFF
+          "-DFETCHCONTENT_SOURCE_DIR_${CODEC_UPPER}=${CMAKE_CURRENT_SOURCE_DIR}/test/pinned/decoy-src/${codec}")
+      set_tests_properties(compressors_pinned_${codec}_override PROPERTIES
+        PASS_REGULAR_EXPRESSION "${codec} is pinned at ${COMPRESSORS_${CODEC_UPPER}_PIN_VERSION}, but")
+    endforeach()
+  endif()
+
   # XXH32 against its definition on every host byte order (an emulated big-endian host included):
   # storage persists the digest, so it must not depend on the machine.
   add_executable(compressors_xxh32_test test/test_xxh32.cc)
@@ -212,6 +321,11 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     if(COMPRESSORS_ZSTD AND COMPRESSORS_DEFLATE)
       add_executable(compressors_bench_oneshot bench/bench_oneshot.cc)
       target_link_libraries(compressors_bench_oneshot PRIVATE compressors)
+    endif()
+    # zstd and LZ4 on strata-shaped blocks of a corpus, every level: the pins' ratio and speed.
+    if(COMPRESSORS_LZ4 AND COMPRESSORS_ZSTD)
+      add_executable(compressors_bench_codecs test/bench_codecs.cc)
+      target_link_libraries(compressors_bench_codecs PRIVATE compressors)
     endif()
     add_executable(compressors_bench_xxh32 bench/bench_xxh32.cc)
     target_link_libraries(compressors_bench_xxh32 PRIVATE compressors)
